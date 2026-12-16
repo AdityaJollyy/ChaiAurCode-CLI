@@ -1,225 +1,147 @@
-# 🚀 ChaiAurCode CLI
+# ChaiAurCode CLI
 
-A comprehensive web development toolkit that combines **website cloning** and **AI-powered web generation** capabilities. Clone existing websites with pixel-perfect accuracy or generate new websites from natural language prompts.
+An interactive Node.js command-line tool that clones a website's landing page for offline viewing, or builds a small web app from a plain-English prompt, both driven by a Google Gemini agent.
 
-## Demo Video: https://youtu.be/n1Ix4U0-IJs
+**Demo video:** https://youtu.be/n1Ix4U0-IJs
 
-## ✨ Features
+## What it does
 
-### 🌐 Website Cloning
-- **Complete Website Cloning**: Downloads HTML, CSS, JavaScript, images, and all assets for offline viewing
-- **Modern Framework Support**: Handles Next.js image optimization, React applications, and modern web frameworks
-- **Smart Asset Processing**: Automatically processes CSS background images, srcset attributes, and external resources
-- **Concurrent Downloads**: Uses rate-limited parallel downloading (10 concurrent connections) for optimal performance
-- **Asset Path Optimization**: Automatically fixes all asset references for perfect offline functionality
-- **External Asset Handling**: Downloads and organizes assets from external domains in dedicated folders
+Run one command and pick from a menu:
 
-### 🤖 AI Website Generation (Mini Cursor)
-- **Natural Language Prompts**: Create websites by describing what you want in plain English
-- **Full-Stack Generation**: Generates HTML, CSS, and JavaScript files for complete websites
-- **Modern Design**: Creates responsive, interactive websites with clean typography and appealing aesthetics
-- **Project Structure**: Automatically organizes generated files in proper directory structures
+1. **Clone a website**: give it a URL and it saves the page's HTML, CSS, JavaScript, images and fonts into a local folder, with every link rewritten so the page opens offline.
+2. **Mini Cursor**: describe an app (for example "a todo list with a dark theme") and the AI creates a folder with separate `index.html`, CSS and JavaScript files.
 
-### 🎨 User Experience
-- **Interactive CLI**: Beautiful command-line interface with animations, gradients, and progress indicators
-- **Dual Functionality**: Choose between cloning existing websites or generating new ones
-- **Real-time Feedback**: Live progress updates and detailed logging during operations
-- **Cross-Platform**: Works seamlessly on Windows, macOS, and Linux
+Both modes use the same pattern: Gemini runs a step-by-step agent loop (`START → THINK → TOOL → OBSERVE → OUTPUT`) and calls local JavaScript tools that do the real work on your machine.
 
-## 📋 Prerequisites
+## Features
 
-- **Node.js** (version 14 or higher)
-- **Gemini API Key**: Required for AI-powered website generation functionality
+### Website cloner (`agent.js`)
+- Downloads the landing page HTML (30 second timeout) and parses it with Cheerio.
+- Finds and downloads assets from:
+  - `img` `src`, `data-src`, `data-lazy-src` and `srcset`
+  - Next.js optimised images (`/_next/image?url=...`), saved as the original file
+  - `<link href>` (stylesheets, icons, preloads) and `<script src>`
+  - `url(...)` references inside inline `<style>` blocks
+  - `url(...)` references inside downloaded CSS files (fonts, background images)
+- Downloads up to 10 assets at a time (`p-limit`), with a 15 second timeout per asset.
+- Saves assets from other domains under `external/<domain>/...` so nothing clashes.
+- Rewrites every reference in the HTML and CSS to the local copy, then runs a clean-up pass on `index.html`.
+- Retries Gemini calls with exponential backoff when the API returns a rate-limit (429) error.
 
-## 🛠️ Installation
+### Mini Cursor (`minicursor.js`)
+- Takes a prompt describing the app you want.
+- The AI plans the project, creates a folder and writes separate HTML, CSS and JS files into it.
+- Files are created in the folder you ran the CLI from.
 
-1. **Clone this repository**:
-   ```bash
-   git clone https://github.com/AdityaJollyy/Website-Frontend-Cloner-CLI.git
-   cd Website-Frontend-Cloner-CLI
-   ```
+### CLI (`cli.js`)
+- Gradient ASCII banner (figlet + gradient-string) and an animated welcome message.
+- Arrow-key menu with Inquirer.
+- Checks that the URL is valid before cloning.
+- Spinner while cloning, then prints the output folder and how many assets were saved.
 
-2. **Install dependencies**:
-   ```bash
-   npm install
-   ```
+## Tech stack
 
-3. **Set up environment variables** (required for AI generation):
-   ```bash
-   # Create .env file
-   echo GEMINI_API_KEY=your_gemini_api_key_here > .env
-   ```
+- Node.js (ES modules)
+- [OpenAI Node SDK](https://github.com/openai/openai-node) pointed at Gemini's OpenAI-compatible endpoint
+- Cheerio for HTML parsing
+- p-limit for concurrent downloads
+- Inquirer, chalk, chalk-animation, figlet, gradient-string and nanospinner for the terminal UI
+- dotenv for the API key
 
-## 🚀 Usage
+## How it works
 
-Launch the interactive CLI:
+```mermaid
+flowchart LR
+    CLI[cli.js menu] -->|Clone a website| A[agent.js]
+    CLI -->|Use Mini Cursor| M[minicursor.js]
+    A <-->|JSON steps| G[Gemini]
+    M <-->|JSON steps| G
+    A --> T1[cloneWebsiteLandingPage]
+    A --> T2[fixHtmlAssets]
+    M --> T3[createProjectFolder / createFile]
+    T1 --> O1[cloned-hostname/]
+    T3 --> O2[your-app/]
+```
+
+The model answers with one JSON step at a time. When it asks for a `TOOL`, the script runs that function and sends the result back as an `OBSERVE` step, until the model returns `OUTPUT`.
+
+## Getting started
+
+### Prerequisites
+
+- Node.js 20 or newer (the code uses the built-in `fetch` and `AbortSignal.timeout`, and `p-limit` 7 needs Node 20)
+- A [Google Gemini API key](https://aistudio.google.com/app/apikey)
+
+### Setup
+
+```bash
+git clone https://github.com/AdityaJollyy/ChaiAurCode-CLI.git
+cd ChaiAurCode-CLI
+npm install
+cp .env.example .env
+```
+
+Then put your key in `.env`:
+
+| Variable | What it is |
+| --- | --- |
+| `GEMINI_API_KEY` | Google Gemini API key. Needed for both modes, since the cloner is also run by the AI agent. |
+
+### Run
 
 ```bash
 node cli.js
 ```
 
-### Option 1: Clone a Website
-1. Select "Clone a website" from the menu
-2. Enter the target website URL (e.g., `https://code.visualstudio.com`)
-3. The tool will download and process all assets
-4. Open the generated `index.html` file in your browser
+You can also run the cloner on its own:
 
-### Option 2: Generate a Website with AI
-1. Select "Use Mini Cursor" from the menu
-2. Describe your desired website (e.g., "A modern todo list with dark theme")
-3. The AI will generate a complete website with HTML, CSS, and JavaScript
-4. Open the generated files to see your custom website
+```bash
+node agent.js https://example.com
+```
 
-## 📁 Output Structure
+## Output
 
-### Cloned Websites
+### Cloned website
+
 ```
 cloned-example.com/
-├── index.html              # Main HTML file with fixed asset paths
-├── assets/                 # Site-specific assets
-├── css/                    # Stylesheets
-├── js/                     # JavaScript files
-├── images/                 # Images and media files
-├── external/               # Assets from external domains
-│   └── cdn.example.com/    # Organized by hostname
-└── vendor/                 # Third-party libraries
+├── index.html          # Page with all asset paths rewritten to local files
+├── _next/static/...    # Same-site assets keep their original URL path
+├── assets/logo.svg     #   (whatever paths the site uses)
+└── external/           # Assets from other domains, kept by domain
+    └── fonts.gstatic.com/...
 ```
 
-### Generated Websites
-```
-generated-todo-list/
-├── index.html              # Main HTML structure
-├── styles.css              # Custom styling
-└── script.js               # Interactive functionality
-```
+The tool also creates empty `images/`, `css/` and `js/` folders up front; they only fill up if the site itself stores files under those paths.
 
-## 🎯 Supported Websites & Features
+Open `index.html` in your browser.
 
-### Website Cloning Capabilities
-- ✅ Static websites and landing pages
-- ✅ React/Next.js applications with image optimization
-- ✅ WordPress and CMS-based sites
-- ✅ Portfolio and business websites
-- ✅ E-commerce product pages
-- ✅ Documentation sites
-- ✅ Complex CSS frameworks (Bootstrap, Tailwind, etc.)
-- ✅ Progressive Web Apps (PWAs)
+### Mini Cursor project
 
-### AI Generation Capabilities
-- ✅ Business landing pages
-- ✅ Portfolio websites
-- ✅ Interactive web applications
-- ✅ Dashboard interfaces
-- ✅ Blog layouts
-- ✅ E-commerce product showcases
-- ✅ Form-based applications
-
-## 🔧 Advanced Features
-
-### Website Cloning
-- **Next.js Image Proxy Handling**: Automatically decodes `/_next/image?url=` proxy URLs
-- **CSS Asset Extraction**: Processes `url()` references in CSS files and inline styles
-- **Responsive Image Support**: Handles `srcset` attributes for different screen sizes
-- **Timeout Management**: 15-second timeout per asset with graceful failure handling
-- **Smart Path Resolution**: Maintains relative paths for optimal offline functionality
-- **Embedded CSS Assets**: Downloads fonts, images, and other resources referenced in CSS
-
-### AI Generation
-- **Context-Aware Generation**: Uses advanced prompts for high-quality code generation
-- **Modern Web Standards**: Generates semantic HTML5, modern CSS, and vanilla JavaScript
-- **Responsive Design**: Creates mobile-first, responsive layouts
-- **Interactive Elements**: Includes JavaScript functionality for dynamic user interfaces
-- **Design Consistency**: Maintains cohesive color schemes and typography
-
-## 📦 Dependencies
-
-```json
-{
-  "chalk": "^5.5.0",              // Terminal colors and styling
-  "chalk-animation": "^2.0.3",     // Animated terminal text
-  "cheerio": "^1.1.2",           // Server-side HTML parsing
-  "dotenv": "^17.2.1",           // Environment variable management
-  "figlet": "^1.8.2",            // ASCII art text generation
-  "gradient-string": "^3.0.0",    // Gradient text effects
-  "inquirer": "^12.9.2",         // Interactive command-line prompts
-  "nanospinner": "^1.2.2",       // Loading spinners
-  "openai": "^5.12.2",           // Gemini AI integration
-  "p-limit": "^7.0.0"            // Concurrency control
-}
-```
-
-## 🚀 Performance & Optimization
-
-- **Concurrent Processing**: Downloads up to 10 assets simultaneously
-- **Rate Limiting**: Built-in delays to respect server limits
-- **Memory Efficient**: Streams large files to avoid memory overflow
-- **Error Recovery**: Continues operation even if some assets fail
-- **Smart Caching**: Avoids re-downloading identical assets
-- **Timeout Handling**: Prevents hanging on slow or unresponsive assets
-
-## ⚠️ Important Notes & Best Practices
-
-### Legal & Ethical Considerations
-- **Copyright Respect**: Only clone websites you have permission to clone
-- **Robots.txt Compliance**: Always check and respect `robots.txt` files
-- **Rate Limiting**: Tool includes built-in rate limiting to be server-friendly
-- **Terms of Service**: Ensure compliance with target website's terms of service
-
-### Technical Limitations
-- **JavaScript Heavy Sites**: SPAs may require additional manual setup for full functionality
-- **Authentication**: Cannot clone content behind login walls
-- **Dynamic Content**: API-driven content may not be captured
-- **Large Websites**: Very large sites (>1GB) may take significant time
-
-### Performance Tips
-- **Network Speed**: Ensure stable internet connection for best results
-- **Disk Space**: Ensure adequate free space for large website assets
-- **API Limits**: Monitor Gemini API usage to avoid unexpected costs
-
-## 🐛 Troubleshooting
-
-### Common Issues & Solutions
-
-| Issue | Solution |
-|-------|----------|
-| **API Key Error** | Verify `GEMINI_API_KEY` in `.env` file |
-| **Network Timeouts** | Check internet connection, some assets may be skipped |
-| **Permission Denied** | Ensure write permissions in current directory |
-| **Large File Failures** | Normal behavior - tool continues with other assets |
-| **Empty Output** | Target website may block automated requests |
-| **CSS Not Loading** | Check browser console for CORS or path issues |
-
-### Debug Mode
-Add verbose logging by modifying the timeout values in `agent.js` for more detailed output.
-
-### Getting Help
-1. Check console output for specific error messages
-2. Verify all dependencies: `npm install`
-3. Test with a simple website first (e.g., a basic HTML page)
-4. Ensure API key has sufficient credits (for AI generation)
-
-## 🏗️ Project Structure
+The AI picks the folder and file names. A typical result:
 
 ```
-ChaiAurCode CLI/
-├── cli.js              # Main CLI interface and user interaction
-├── agent.js            # Website cloning engine and asset processing
-├── minicursor.js       # AI-powered website generation
-├── package.json        # Dependencies and project configuration
-├── .env               # Environment variables (create this)
-└── README.md          # This documentation
+todo-app/
+├── index.html
+├── style.css
+└── script.js
 ```
 
-## 🌟 Acknowledgments
+## Project structure
 
-- **Gemini AI**: Powers the intelligent website generation
-- **Cheerio**: Enables robust HTML parsing and manipulation
-- **Open Source Community**: For the excellent Node.js ecosystem
+```
+ChaiAurCode-CLI/
+├── cli.js          # Entry point: banner, menu, runs the cloner or Mini Cursor
+├── agent.js        # Website cloner agent and its tools
+├── minicursor.js   # Prompt-to-app agent and its file tools
+├── .env.example
+└── package.json
+```
 
----
+## Known limitations
 
-**Happy Coding! 🎉**
-
-_Built with ❤️ for developers who need powerful web development tools_
-
-> **Pro Tip**: Start with simple websites to understand the tool's capabilities, then move to more complex sites as you become familiar with the workflow.
+- It clones the page as it arrives from the server. Content that a site builds later in the browser with JavaScript may not appear.
+- Some sites block scripted requests, so a clone can come back with missing assets.
+- The Gemini model names are set in the code (`gemini-1.5-flash` in `agent.js`, `gemini-2.0-flash` in `minicursor.js`). Google retires older models over time, so if requests start failing, change the `model` value to a current Gemini model.
+- Mini Cursor has no retry on rate-limit errors yet.
+- There are no automated tests.
